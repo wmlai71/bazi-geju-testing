@@ -26,6 +26,9 @@ def ten_god(day_stem, stem):
             2: "偏財" if same else "正財", 3: "七殺" if same else "正官",
             4: "偏印" if same else "正印"}[rel]
 
+SHORT = {"比肩":"比","劫財":"劫","食神":"食","傷官":"傷","偏財":"才",
+         "正財":"財","七殺":"殺","正官":"官","偏印":"梟","正印":"印"}
+
 def pillars(y, m, d, hour, calendar="solar", leap=False):
     import datetime
     if calendar == "lunar":
@@ -99,7 +102,7 @@ def analyse(p):
     return {"四柱": [STEMS[s] + BRANCHES[b] for s, b in p], "格局": pat, "強弱": level,
             "日主": STEMS[ds] + de, "印比%": round(ratio), "用": yong, "喜": xi,
             "忌": ji, "說明": note, "調候": tiao,
-            "五行分": {k: round(v) for k, v in total.items()}}
+            "五行分": {k: round(v) for k, v in total.items()}, "干支": p}
 
 def make_pdf(r):
     import io, os, urllib.request
@@ -114,7 +117,15 @@ def make_pdf(r):
     dr.rectangle([0, 0, 1240, 150], fill="#b91c1c")
     dr.text((620, 75), "八字格局分析", font=ImageFont.truetype(font_path, 64),
             fill="white", anchor="mm")
-    lines = ["　".join(reversed(r["四柱"])), "",
+    _ds = r["干支"][2][0]
+    _tg = []
+    for _pi in (3, 2, 1, 0):
+        _s, _b = r["干支"][_pi]
+        _sg = "日主" if _pi == 2 else SHORT[ten_god(_ds, _s)]
+        _hid = "、".join(f"{h}·{SHORT[ten_god(_ds, STEMS.index(h))]}"
+                          for h in HIDDEN[BRANCHES[_b]])
+        _tg.append(f"{r['四柱'][_pi]}（{_sg}）藏 {_hid}")
+    lines = ["　".join(reversed(r["四柱"])), "；".join(_tg), "",
              f"格局：{r['格局']}",
              f"日主：{r['日主']}　身強弱：{r['強弱']}（印比 {r['印比%']}%）",
              f"用神：{r['用']}　喜神：{r['喜']}　忌神：{'、'.join(r['忌'])}"]
@@ -225,13 +236,31 @@ if st.session_state.result is None:
                      else "輸入有誤，請檢查出生年月日。")
 else:
     r = st.session_state.result
+    _ds = r["干支"][2][0]
     _cells = ""
-    for label, gz in zip(["時柱", "日柱", "月柱", "年柱"], reversed(r["四柱"])):
+    for _i, (label, gz) in enumerate(zip(["時柱", "日柱", "月柱", "年柱"],
+                                         reversed(r["四柱"]))):
+        _pi = 3 - _i
+        _s, _b = r["干支"][_pi]
+        _sg = "日主" if label == "日柱" else SHORT[ten_god(_ds, _s)]
+        _bg = SHORT[ten_god(_ds, STEMS.index(HIDDEN[BRANCHES[_b]][0]))]
+        _hid = "<br>".join(
+            f"{h}·{SHORT[ten_god(_ds, STEMS.index(h))]}"
+            for h in HIDDEN[BRANCHES[_b]])
         stem_color = "#b91c1c" if label == "日柱" else "inherit"
-        _cells += (f"<div style='flex:1;text-align:center'>"
-                   f"<div style='font-size:12px;color:#888'>{label}</div>"
-                   f"<div style='font-size:30px;font-weight:700;color:{stem_color}'>{gz[0]}</div>"
-                   f"<div style='font-size:30px;font-weight:700'>{gz[1]}</div></div>")
+        _cells += (
+            f"<div style='flex:1;text-align:center'>"
+            f"<div style='font-size:12px;color:#888'>{label}</div>"
+            f"<div style='position:relative;line-height:42px'>"
+            f"<span style='position:absolute;right:calc(50% + 22px);top:50%;"
+            f"transform:translateY(-50%);font-size:12px;color:#888;white-space:nowrap'>{_sg}</span>"
+            f"<span style='font-size:30px;font-weight:700;color:{stem_color}'>{gz[0]}</span></div>"
+            f"<div style='position:relative;line-height:42px'>"
+            f"<span style='position:absolute;right:calc(50% + 22px);top:50%;"
+            f"transform:translateY(-50%);font-size:12px;color:#888'>{_bg}</span>"
+            f"<span style='font-size:30px;font-weight:700'>{gz[1]}</span></div>"
+            f"<div style='font-size:12px;color:#888;margin-top:4px;line-height:1.7'>{_hid}</div>"
+            f"</div>")
     st.markdown(f"<div style='display:flex;flex-wrap:nowrap;gap:4px'>{_cells}</div>",
                 unsafe_allow_html=True)
     st.divider()

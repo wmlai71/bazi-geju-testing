@@ -132,6 +132,22 @@ st.set_page_config(page_title="八字格局分析", page_icon="🧭")
 st.markdown("<h2 style='text-align:center;color:#b91c1c'>八字格局分析</h2>",
             unsafe_allow_html=True)
 st.caption("輸入出生資料或直接輸入八字，查看格局、身強弱與喜用忌神")
+# 點入輸入格自動全選原有內容，打字即覆蓋，唔使逐字刪除
+try:
+    st_js("""
+    const doc = window.parent.document;
+    if (!doc.__gejuSelectAll) {
+      doc.__gejuSelectAll = true;
+      doc.addEventListener('focusin', function(e) {
+        if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') {
+          setTimeout(function(){ e.target.select(); }, 50);
+        }
+      });
+    }
+    return true;
+    """, key="js_select_all")
+except Exception:
+    pass
 
 if "result" not in st.session_state:
     st.session_state.result = None
@@ -209,15 +225,15 @@ if st.session_state.result is None:
                      else "輸入有誤，請檢查出生年月日。")
 else:
     r = st.session_state.result
-    cols = st.columns(4)
-    for col, label, gz in zip(cols, ["時柱", "日柱", "月柱", "年柱"],
-                              reversed(r["四柱"])):
+    _cells = ""
+    for label, gz in zip(["時柱", "日柱", "月柱", "年柱"], reversed(r["四柱"])):
         stem_color = "#b91c1c" if label == "日柱" else "inherit"
-        col.markdown(
-            f"<div style='text-align:center'><div style='font-size:12px;color:#888'>{label}</div>"
-            f"<div style='font-size:30px;font-weight:700;color:{stem_color}'>{gz[0]}</div>"
-            f"<div style='font-size:30px;font-weight:700'>{gz[1]}</div></div>",
-            unsafe_allow_html=True)
+        _cells += (f"<div style='flex:1;text-align:center'>"
+                   f"<div style='font-size:12px;color:#888'>{label}</div>"
+                   f"<div style='font-size:30px;font-weight:700;color:{stem_color}'>{gz[0]}</div>"
+                   f"<div style='font-size:30px;font-weight:700'>{gz[1]}</div></div>")
+    st.markdown(f"<div style='display:flex;flex-wrap:nowrap;gap:4px'>{_cells}</div>",
+                unsafe_allow_html=True)
     st.divider()
     st.markdown(f"格局：**{r['格局']}**")
     st.markdown(f"日主：**{r['日主']}**　身強弱：**{r['強弱']}**（印比 {r['印比%']}%）")

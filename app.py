@@ -2,8 +2,10 @@
 # 算法：第八章計分法（天干5分，地支本氣年25/月100/日50/時75，藏干中餘氣各20%，
 # 五行加生我明分三分一）；格局月支本氣定格；強弱印比分界加兩邊比較；
 # 喜忌分析法：身弱用印喜比忌官殺同財，食傷制官有功不列忌。
+import json
 import streamlit as st
 import sxtwl
+from streamlit_js import st_js
 
 STEMS = "甲乙丙丁戊己庚辛壬癸"
 BRANCHES = "子丑寅卯辰巳午未申酉戌亥"
@@ -25,11 +27,21 @@ def ten_god(day_stem, stem):
             4: "偏印" if same else "正印"}[rel]
 
 def pillars(y, m, d, hour, calendar="solar", leap=False):
-    day = sxtwl.fromLunar(y, m, d, leap) if calendar == "lunar" else sxtwl.fromSolar(y, m, d)
+    import datetime
+    if calendar == "lunar":
+        day = sxtwl.fromLunar(y, m, d, leap)
+        # sxtwl 會將不存在的農曆日期（如小月三十、該年無閏月）靜默順延，
+        # 必須核對回讀的農曆年月日與閏月標記，不符即視為輸入有誤。
+        if (day.getLunarYear(), day.getLunarMonth(), day.getLunarDay(),
+                day.isLunarLeap()) != (y, m, d, leap):
+            raise ValueError("農曆日期不存在")
+    else:
+        datetime.date(y, m, d)  # 不存在的西曆日期（如 2 月 30 日）在此報錯
+        day = sxtwl.fromSolar(y, m, d)
     yg, mg, dg = day.getYearGZ(), day.getMonthGZ(), day.getDayGZ()
-    if hour >= 23 and calendar == "solar":
-        import datetime
-        nd = datetime.date(y, m, d) + datetime.timedelta(days=1)
+    if hour >= 23:  # 晚子時換日，西曆與農曆同一處理
+        nd = datetime.date(day.getSolarYear(), day.getSolarMonth(),
+                           day.getSolarDay()) + datetime.timedelta(days=1)
         dg = sxtwl.fromSolar(nd.year, nd.month, nd.day).getDayGZ()
     hb = (hour + 1) // 2 % 12
     hs = (dg.tg % 5 * 2 + hb) % 10
@@ -123,43 +135,78 @@ st.caption("輸入出生資料或直接輸入八字，查看格局、身強弱�
 
 if "result" not in st.session_state:
     st.session_state.result = None
+if "saved" not in st.session_state:
+    st.session_state.saved = {}
+    try:
+        _res = st_js("return JSON.stringify({v: localStorage.getItem('bazi_geju_input')});",
+                     key="ls_load_geju")
+        if _res and _res.get("v"):
+            st.session_state.saved = json.loads(_res["v"])
+    except Exception:
+        pass
+_saved = st.session_state.saved
 
 if st.session_state.result is None:
-    mode = st.radio("輸入方式", ["西曆", "農曆", "直接入八字"], horizontal=True,
-                    label_visibility="collapsed")
-    gender = st.radio("性別", ["男", "女"], horizontal=True, label_visibility="collapsed")
+    _modes = ["西曆", "農曆", "直接入八字"]
+    mode = st.radio("輸入方式", _modes, horizontal=True, label_visibility="collapsed",
+                    index=_modes.index(_saved.get("mode", "西曆"))
+                    if _saved.get("mode") in _modes else 0)
+    gender = st.radio("性別", ["男", "女"], horizontal=True, label_visibility="collapsed",
+                      index=1 if _saved.get("gender") == "女" else 0)
     with st.form("input_form"):
         if mode == "直接入八字":
             cols = st.columns(4)
             chars = []
             for i, label in enumerate(["年柱", "月柱", "日柱", "時柱"]):
                 with cols[i]:
-                    s = st.selectbox(label + "天干", list(STEMS), key=f"s{i}")
-                    b = st.selectbox(label + "地支", list(BRANCHES), key=f"b{i}")
+                    _sc = _saved.get("chars", [[0, 0]] * 4)
+                    s = st.selectbox(label + "天干", list(STEMS), key=f"s{i}",
+                                     index=_sc[i][0])
+                    b = st.selectbox(label + "地支", list(BRANCHES), key=f"b{i}",
+                                     index=_sc[i][1])
                     chars.append((STEMS.index(s), BRANCHES.index(b)))
             leap = False
         else:
             c1, c2, c3 = st.columns([2, 1, 1])
-            y = c1.text_input("年", value="1990")
-            m = c2.text_input("月", value="1")
-            d = c3.text_input("日", value="1")
+            y = c1.text_input("年", value=str(_saved.get("y", "1990")))
+            m = c2.text_input("月", value=str(_saved.get("m", "1")))
+            d = c3.text_input("日", value=str(_saved.get("d", "1")))
             c4, c5 = st.columns(2)
-            hour = c4.selectbox("時", list(range(24)), index=12)
-            minute = c5.selectbox("分", list(range(60)), index=0)
-            leap = st.checkbox("閏月") if mode == "農曆" else False
+            hour = c4.selectbox("時", list(range(24)),
+                                index=int(_saved.get("hour", 12)))
+            minute = c5.selectbox("分", list(range(60)),
+                                  index=int(_saved.get("minute", 0)))
+            leap = (st.checkbox("閏月", value=bool(_saved.get("leap", False)))
+                    if mode == "農曆" else False)
         submitted = st.form_submit_button("排盤分析", type="primary",
                                           use_container_width=True)
     if submitted:
         try:
             if mode == "直接入八字":
+                if any(s % 2 != b % 2 for s, b in chars):
+                    raise ValueError("干支組合不存在")
                 p = chars
             else:
                 p = pillars(int(y), int(m), int(d), int(hour),
                             "lunar" if mode == "農曆" else "solar", leap)
+            _payload = {"mode": mode, "gender": gender}
+            if mode == "直接入八字":
+                _payload["chars"] = [list(c) for c in chars]
+            else:
+                _payload.update({"y": y, "m": m, "d": d, "hour": int(hour),
+                                 "minute": int(minute), "leap": bool(leap)})
+            st.session_state.saved = _payload
+            try:
+                st_js(f"localStorage.setItem('bazi_geju_input', "
+                      f"{json.dumps(json.dumps(_payload))}); return true;",
+                      key="ls_save_geju")
+            except Exception:
+                pass
             st.session_state.result = analyse(p)
             st.rerun()
         except Exception:
-            st.error("輸入有誤，請檢查出生年月日。")
+            st.error("輸入有誤，請檢查八字干支組合。" if mode == "直接入八字"
+                     else "輸入有誤，請檢查出生年月日。")
 else:
     r = st.session_state.result
     cols = st.columns(4)
@@ -188,6 +235,9 @@ else:
             f"<span style='width:56px;white-space:nowrap'>{e} {v}</span>"
             f"<span style='height:9px;width:{v/mx*72:.0f}%;background:{EL_COLOR[e]};"
             f"border-radius:5px'></span></div>", unsafe_allow_html=True)
+    st.caption("權重（測試用）：天干每字 5 分；地支本氣年 25、月 100、日 50、時 75 分，"
+               "藏干中氣、餘氣各為本氣 20%；五行總分再加生我五行明分的三分一"
+               "（明分＝天干＋地支本氣，無明分不受生）。")
     st.download_button("下載 PDF", make_pdf(r), file_name="bazi-geju.pdf",
                        mime="application/pdf", type="primary", use_container_width=True)
     if st.button("返回主頁", type="primary", use_container_width=True):

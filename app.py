@@ -143,6 +143,10 @@ st.set_page_config(page_title="八字格局分析", page_icon="🧭")
 st.markdown("<h2 style='text-align:center;color:#b91c1c'>八字格局分析</h2>",
             unsafe_allow_html=True)
 st.caption("輸入出生資料或直接輸入八字，查看格局、身強弱與喜用忌神")
+st.markdown("""<style>
+[data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:8px !important}
+[data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{min-width:0 !important;flex:1 1 0 !important}
+</style>""", unsafe_allow_html=True)
 # 點入輸入格自動全選原有內容，打字即覆蓋，唔使逐字刪除
 try:
     st_js("""
